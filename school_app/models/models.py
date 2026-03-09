@@ -39,3 +39,17 @@ class Attendance:
     student_id: int
     date: date
     status: str
+
+@dataclass
+class TeacherSpecialization:
+    id: Optional[int]
+    teacher_id: int
+    subject_id: int
+    is_primary: bool  # True = primary specialist, False = backup
+
+@dataclass
+class TeacherAttendance:
+    id: Optional[int]
+    teacher_id: int
+    date: date
+    status: str

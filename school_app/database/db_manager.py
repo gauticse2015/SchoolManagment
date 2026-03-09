@@ -77,6 +77,31 @@ class DatabaseManager:
             )
         ''')
 
+        # Teacher Specialization table
+        cursor.execute('''
+            CREATE TABLE IF NOT EXISTS teacher_specialization (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                teacher_id INTEGER NOT NULL,
+                subject_id INTEGER NOT NULL,
+                is_primary INTEGER NOT NULL,
+                FOREIGN KEY (teacher_id) REFERENCES teachers (id),
+                FOREIGN KEY (subject_id) REFERENCES subjects (id),
+                UNIQUE(teacher_id, subject_id)
+            )
+        ''')
+
+        # Teacher Attendance table
+        cursor.execute('''
+            CREATE TABLE IF NOT EXISTS teacher_attendance (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                teacher_id INTEGER NOT NULL,
+                date TEXT NOT NULL,
+                status TEXT NOT NULL,
+                FOREIGN KEY (teacher_id) REFERENCES teachers (id),
+                UNIQUE(teacher_id, date)
+            )
+        ''')
+
         conn.commit()
         conn.close()
 
