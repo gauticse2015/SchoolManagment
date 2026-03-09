@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 from typing import Optional
+from datetime import date
 
 @dataclass
 class Teacher:
@@ -30,3 +31,11 @@ class TimeTableEntry:
     day: str
     period: int
     subject_id: int
+    teacher_id: int
+
+@dataclass
+class Attendance:
+    id: Optional[int]
+    student_id: int
+    date: date
+    status: str

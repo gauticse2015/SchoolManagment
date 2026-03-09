@@ -57,12 +57,27 @@ class SchoolService:
         return [Subject(id=row[0], name=row[1]) for row in results]
 
     # Timetable operations
-    def create_timetable_entry(self, class_id: int, day: str, period: int, subject_id: int) -> TimeTableEntry:
-        query = "INSERT OR REPLACE INTO timetable (class_id, day, period, subject_id) VALUES (?, ?, ?, ?)"
-        entry_id = self.db.get_last_row_id(query, (class_id, day, period, subject_id))
-        return TimeTableEntry(id=entry_id, class_id=class_id, day=day, period=period, subject_id=subject_id)
+    def create_timetable_entry(self, class_id: int, day: str, period: int, subject_id: int, teacher_id: int) -> TimeTableEntry:
+        query = "INSERT OR REPLACE INTO timetable (class_id, day, period, subject_id, teacher_id) VALUES (?, ?, ?, ?, ?)"
+        entry_id = self.db.get_last_row_id(query, (class_id, day, period, subject_id, teacher_id))
+        return TimeTableEntry(id=entry_id, class_id=class_id, day=day, period=period, subject_id=subject_id, teacher_id=teacher_id)
 
     def get_timetable_for_class(self, class_id: int) -> List[TimeTableEntry]:
-        query = "SELECT id, class_id, day, period, subject_id FROM timetable WHERE class_id = ? ORDER BY day, period"
+        query = "SELECT id, class_id, day, period, subject_id, teacher_id FROM timetable WHERE class_id = ? ORDER BY day, period"
         results = self.db.fetch_all(query, (class_id,))
-        return [TimeTableEntry(id=row[0], class_id=row[1], day=row[2], period=row[3], subject_id=row[4]) for row in results]
+        return [TimeTableEntry(id=row[0], class_id=row[1], day=row[2], period=row[3], subject_id=row[4], teacher_id=row[5]) for row in results]
+
+    # Attendance operations
+    def mark_attendance(self, student_id: int, date_str: str, status: str) -> None:
+        query = "INSERT OR REPLACE INTO attendance (student_id, date, status) VALUES (?, ?, ?)"
+        self.db.execute_query(query, (student_id, date_str, status))
+
+    def get_attendance_for_class(self, class_id: int, date_str: str) -> dict:
+        query = '''
+            SELECT a.student_id, a.status 
+            FROM attendance a
+            JOIN students s ON a.student_id = s.id
+            WHERE s.class_id = ? AND a.date = ?
+        '''
+        results = self.db.fetch_all(query, (class_id, date_str))
+        return {row[0]: row[1] for row in results}

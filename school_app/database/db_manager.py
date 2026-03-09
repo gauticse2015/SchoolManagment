@@ -57,9 +57,23 @@ class DatabaseManager:
                 day TEXT NOT NULL,
                 period INTEGER NOT NULL,
                 subject_id INTEGER NOT NULL,
+                teacher_id INTEGER NOT NULL,
                 FOREIGN KEY (class_id) REFERENCES classes (id),
                 FOREIGN KEY (subject_id) REFERENCES subjects (id),
+                FOREIGN KEY (teacher_id) REFERENCES teachers (id),
                 UNIQUE(class_id, day, period)
+            )
+        ''')
+
+        # Attendance table
+        cursor.execute('''
+            CREATE TABLE IF NOT EXISTS attendance (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                student_id INTEGER NOT NULL,
+                date TEXT NOT NULL,
+                status TEXT NOT NULL,
+                FOREIGN KEY (student_id) REFERENCES students (id),
+                UNIQUE(student_id, date)
             )
         ''')
 
