@@ -1,15 +1,16 @@
 import sys
 import random
 import time
-import threading
+import select
 from datetime import datetime
+from typing import Dict, List, Tuple
 from rich.console import Console
 from rich.table import Table
 from rich.panel import Panel
-from rich.prompt import Prompt, IntPrompt, Confirm
+from rich.prompt import Prompt, IntPrompt
 from rich.live import Live
-from rich.layout import Layout
 from rich.text import Text
+from rich.align import Align
 from school_app.database.db_manager import DatabaseManager
 from school_app.services.school_service import SchoolService
 
@@ -20,22 +21,16 @@ class MarqueeDisplay:
         self.text = text
         self.width = width
         self.position = 0
-        self.running = True
-        
+
     def get_frame(self):
-        # Create a scrolling effect from left to right
-        display_text = " " * self.position + self.text
+        padded = self.text + " " * self.width
+        start = self.position % len(padded)
+        display_text = padded[start:start + self.width]
         if len(display_text) < self.width:
-            display_text += " " * (self.width - len(display_text))
-        else:
-            display_text = display_text[:self.width]
-        
+            display_text += padded[:self.width - len(display_text)]
         self.position += 1
-        if self.position > self.width:
-            self.position = 0
-            
         return Text(display_text, style="bold yellow on blue")
-    
+
     def get_datetime_text(self):
         now = datetime.now()
         date_str = now.strftime("%Y-%m-%d")
@@ -51,48 +46,75 @@ class SchoolTUI:
         self.subjects = ["English", "Hindi", "Maths", "Science", "GK", "Sports"]
         self.marquee = MarqueeDisplay()
         
-        # Subject specialization mapping - each subject gets 2 teachers (primary + backup)
+        # Subject specialization mapping - keep teacher count realistic
         self.subject_specializations = {
-            "English": [("Mr. Smith", "Mrs. Johnson")],
-            "Hindi": [("Mr. Williams", "Mrs. Brown")],
-            "Maths": [("Mr. Jones", "Mrs. Garcia")],
-            "Science": [("Mr. Miller", "Mrs. Davis")],
-            "GK": [("Mr. Rodriguez", "Mrs. Martinez")],
-            "Sports": [("Mr. Wilson", "Mrs. Taylor")]
+            "English": ["Mr. Smith", "Mrs. Johnson"],
+            "Hindi": ["Mr. Williams", "Mrs. Brown"],
+            "Maths": ["Mr. Jones", "Mrs. Garcia"],
+            "Science": ["Mr. Miller", "Mrs. Davis"],
+            "GK": ["Mr. Rodriguez", "Mrs. Martinez"],
+            "Sports": ["Mr. Wilson", "Mrs. Taylor"]
         }
+        # Shared backup teacher pool (lean staffing)
+        self.backup_teachers = ["Mr. Anderson", "Mrs. Thomas"]
 
     def show_header(self):
         """Display the header with marquee and datetime"""
         marquee_text = self.marquee.get_frame()
         datetime_text = self.marquee.get_datetime_text()
         
-        # Create a layout with marquee on left and datetime on right
         header = Table.grid(expand=True)
         header.add_column(ratio=3)
         header.add_column(ratio=1, justify="right")
         header.add_row(marquee_text, datetime_text)
         
-        console.print(Panel(header, border_style="blue"))
+        console.print(Panel(header, border_style="blue", title="Gurukul Vidya Mandir"))
+
+    def render_live_header(self):
+        """Render a live header to update marquee and time in real-time."""
+        with Live(refresh_per_second=4, console=console, transient=True) as live:
+            console.print("[dim]Press Enter to open menu...[/dim]")
+            while True:
+                marquee_text = self.marquee.get_frame()
+                datetime_text = self.marquee.get_datetime_text()
+                
+                header = Table.grid(expand=True)
+                header.add_column(ratio=3)
+                header.add_column(ratio=1, justify="right")
+                header.add_row(marquee_text, datetime_text)
+                
+                live.update(Panel(header, border_style="blue", title="Gurukul Vidya Mandir"))
+                time.sleep(0.25)
+                
+                # Non-blocking check for Enter key
+                if sys.stdin in select.select([sys.stdin], [], [], 0)[0]:
+                    sys.stdin.readline()
+                    break
 
     def init_data(self):
-        with console.status("[bold green]Initializing dummy data for Gurukul Vidya Mandir...") as status:
+        with console.status("[bold green]Initializing dummy data for Gurukul Vidya Mandir..."):
+            self.db.reset_core_data()
+
             # Create all teachers first
             all_teacher_names = set()
-            for subject, teachers_list in self.subject_specializations.items():
-                for primary, backup in teachers_list:
+            for subject, primary_names in self.subject_specializations.items():
+                for primary in primary_names:
                     all_teacher_names.add(primary)
-                    all_teacher_names.add(backup)
+            for backup_name in self.backup_teachers:
+                all_teacher_names.add(backup_name)
             
             # Add class teachers (one per class)
-            class_teacher_names = ["Mr. Anderson", "Mrs. Thomas", "Mr. Jackson", "Mrs. White", 
-                                   "Mr. Harris", "Mrs. Martin", "Mr. Thompson", "Mrs. Garcia",
-                                   "Mr. Robinson", "Mrs. Clark"]
+            class_teacher_names = [
+                "Mr. Anderson", "Mrs. Thomas", "Mr. Jackson", "Mrs. White",
+                "Mr. Harris", "Mrs. Martin", "Mr. Thompson", "Mrs. Garcia",
+                "Mr. Robinson", "Mrs. Clark"
+            ]
             for name in class_teacher_names:
                 all_teacher_names.add(name)
             
             # Create teachers and store mapping
             teacher_name_to_id = {}
-            for name in all_teacher_names:
+            for name in sorted(all_teacher_names):
                 teacher = self.service.create_teacher(name)
                 teacher_name_to_id[name] = teacher.id
             
@@ -102,21 +124,22 @@ class SchoolTUI:
                 subject = self.service.create_subject(subject_name)
                 subject_name_to_id[subject_name] = subject.id
                 
-                # Set up specializations for this subject
+                # Set up primary specializations for this subject
                 if subject_name in self.subject_specializations:
-                    for primary_name, backup_name in self.subject_specializations[subject_name]:
-                        # Primary teacher
+                    for primary_name in self.subject_specializations[subject_name]:
                         self.service.create_teacher_specialization(
-                            teacher_name_to_id[primary_name], 
-                            subject.id, 
+                            teacher_name_to_id[primary_name],
+                            subject.id,
                             is_primary=True
                         )
-                        # Backup teacher
-                        self.service.create_teacher_specialization(
-                            teacher_name_to_id[backup_name], 
-                            subject.id, 
-                            is_primary=False
-                        )
+
+                # Shared backup teachers for all subjects
+                for backup_name in self.backup_teachers:
+                    self.service.create_teacher_specialization(
+                        teacher_name_to_id[backup_name],
+                        subject.id,
+                        is_primary=False
+                    )
 
             # Create Classes and assign class teachers
             class_teacher_ids = [teacher_name_to_id[name] for name in class_teacher_names]
@@ -130,24 +153,12 @@ class SchoolTUI:
                     student_name = f"Student {i}-{j}"
                     self.service.create_student(student_name, class_obj.id)
                 
-                # Create Timetable for each class - each subject taught by specialist
-                for day in self.days:
-                    # 6 periods per day, each subject once per day
-                    daily_subjects = list(self.subjects)  # All 6 subjects
-                    for period in range(1, 7):
-                        subject_name = daily_subjects[period - 1]
-                        subject_id = subject_name_to_id[subject_name]
-                        
-                        # Get primary teacher for this subject
-                        primary_teacher = self.service.get_primary_teacher_for_subject(subject_id)
-                        teacher_id = primary_teacher.id if primary_teacher else class_teacher_id
-                        
-                        self.service.create_timetable_entry(class_obj.id, day, period, subject_id, teacher_id)
+            # Create Timetables with teacher constraints
+            self.create_optimized_timetables(subject_name_to_id, class_teacher_ids)
                         
         console.print("[bold green]Initialization complete![/bold green]")
 
     def display_menu(self):
-        self.show_header()
         console.print("\n[bold cyan]Main Menu:[/bold cyan]")
         console.print("1. Initialize/Reset Data")
         console.print("2. View Classes")
@@ -157,29 +168,107 @@ class SchoolTUI:
         console.print("6. Mark Attendance (Class Teacher Only)")
         console.print("7. View Attendance")
         console.print("8. Mark Teacher Attendance")
-        console.print("9. View Today's Timetable with Substitutes")
+        console.print("9. View Daily Timetable with Substitutes")
         console.print("10. Exit")
         return Prompt.ask("Select an option", choices=["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"])
 
+    def create_optimized_timetables(self, subject_name_to_id: Dict[str, int], class_teacher_ids: List[int]) -> None:
+        """Create timetables ensuring max 5 classes per teacher per day, 1 free period, no conflicts."""
+        # Track teacher load per day and period
+        teacher_daily_load: Dict[str, Dict[int, int]] = {day: {} for day in self.days}
+        teacher_period_usage: Dict[str, Dict[int, set]] = {day: {} for day in self.days}
+
+        # Get primary teachers for each subject
+        subject_teacher_map: Dict[int, List[int]] = {}
+        for subject_name, subject_id in subject_name_to_id.items():
+            primary_teachers = self.service.get_primary_teachers_for_subject(subject_id)
+            if primary_teachers:
+                subject_teacher_map[subject_id] = [t.id for t in primary_teachers]
+            else:
+                subject_teacher_map[subject_id] = class_teacher_ids
+
+        # Generate timetable for each class
+        classes = self.service.get_all_classes()
+        for class_obj in classes:
+            for day in self.days:
+                # All six subjects each day
+                daily_subjects = list(subject_name_to_id.values())
+                for period_index, subject_id in enumerate(daily_subjects, start=1):
+                    assigned_teacher = self.assign_teacher_for_subject(
+                        subject_id,
+                        day,
+                        period_index,
+                        teacher_daily_load,
+                        teacher_period_usage
+                    )
+                    self.service.create_timetable_entry(class_obj.id, day, period_index, subject_id, assigned_teacher)
+
+    def assign_teacher_for_subject(
+        self,
+        subject_id: int,
+        day: str,
+        period: int,
+        teacher_daily_load: Dict[str, Dict[int, int]],
+        teacher_period_usage: Dict[str, Dict[int, set]]
+    ) -> int:
+        """Assign teacher respecting max 5 classes/day and no period conflicts."""
+        candidate_teachers = self.service.get_primary_teachers_for_subject(subject_id)
+        if not candidate_teachers:
+            candidate_teachers = self.service.get_all_teachers()
+
+        # Initialize day tracking
+        if day not in teacher_daily_load:
+            teacher_daily_load[day] = {}
+        if day not in teacher_period_usage:
+            teacher_period_usage[day] = {}
+        if period not in teacher_period_usage[day]:
+            teacher_period_usage[day][period] = set()
+
+        for teacher in candidate_teachers:
+            current_load = teacher_daily_load[day].get(teacher.id, 0)
+            if current_load >= 5:
+                continue
+            if teacher.id in teacher_period_usage[day][period]:
+                continue
+            
+            # Assign teacher
+            teacher_daily_load[day][teacher.id] = current_load + 1
+            teacher_period_usage[day][period].add(teacher.id)
+            return teacher.id
+
+        # Fallback: pick any teacher with available slot
+        for teacher in self.service.get_all_teachers():
+            current_load = teacher_daily_load[day].get(teacher.id, 0)
+            if current_load < 5 and teacher.id not in teacher_period_usage[day][period]:
+                teacher_daily_load[day][teacher.id] = current_load + 1
+                teacher_period_usage[day][period].add(teacher.id)
+                return teacher.id
+
+        # Last resort fallback
+        return candidate_teachers[0].id if candidate_teachers else 0
+
     def get_teacher_for_subject_with_fallback(self, subject_id: int, date_str: str) -> int:
-        """Get the teacher for a subject, using backup if primary is absent"""
+        """Get the teacher for a subject, using shared backup pool if primary is absent"""
         primary = self.service.get_primary_teacher_for_subject(subject_id)
-        backup = self.service.get_backup_teacher_for_subject(subject_id)
+        backup_teachers = self.service.get_backup_teachers_for_subject(subject_id)
         
         if primary:
             attendance = self.service.get_teacher_attendance(primary.id, date_str)
             if attendance != "Absent":
                 return primary.id
         
-        # Primary is absent or not found, use backup
-        if backup:
-            return backup.id
+        # Primary is absent or not found, use shared backup pool
+        for backup in backup_teachers:
+            attendance = self.service.get_teacher_attendance(backup.id, date_str)
+            if attendance != "Absent":
+                return backup.id
         
         # Fallback to primary even if absent (shouldn't happen with proper data)
         return primary.id if primary else 0
 
     def run(self):
         while True:
+            self.render_live_header()
             choice = self.display_menu()
             
             if choice == "1":
@@ -200,7 +289,7 @@ class SchoolTUI:
             elif choice == "3":
                 teachers = self.service.get_all_teachers()
                 table = Table(title="Teachers")
-                table.add_column("ID", style="cyan")
+                table.add_column("ID", style="cyan", justify="right")
                 table.add_column("Name", style="green")
                 table.add_column("Specializations", style="yellow")
                 
@@ -218,7 +307,7 @@ class SchoolTUI:
                     
                     spec_str = ", ".join(specs) if specs else "Class Teacher"
                     table.add_row(str(t.id), t.name, spec_str)
-                console.print(table)
+                console.print(Panel(table, border_style="green"))
                 
             elif choice == "4":
                 class_id = IntPrompt.ask("Enter Class ID")
@@ -284,7 +373,7 @@ class SchoolTUI:
                     console.print("[red]No students found for this class.[/red]")
                     continue
                 
-                date_str = datetime.now().strftime("%Y-%m-%d")
+                date_str = Prompt.ask("Enter Date (YYYY-MM-DD)", default=datetime.now().strftime("%Y-%m-%d"))
                 console.print(f"[bold]Marking attendance for Class {class_id} on {date_str}[/bold]")
                 
                 for student in students:

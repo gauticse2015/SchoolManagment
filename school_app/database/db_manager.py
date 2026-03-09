@@ -112,6 +112,20 @@ class DatabaseManager:
         conn.commit()
         conn.close()
 
+    def reset_core_data(self) -> None:
+        """Reset all data except student attendance."""
+        conn = self._get_connection()
+        cursor = conn.cursor()
+        cursor.execute("DELETE FROM timetable")
+        cursor.execute("DELETE FROM teacher_specialization")
+        cursor.execute("DELETE FROM teacher_attendance")
+        cursor.execute("DELETE FROM students")
+        cursor.execute("DELETE FROM classes")
+        cursor.execute("DELETE FROM subjects")
+        cursor.execute("DELETE FROM teachers")
+        conn.commit()
+        conn.close()
+
     def fetch_one(self, query: str, params: Tuple = ()) -> Optional[Tuple]:
         conn = self._get_connection()
         cursor = conn.cursor()

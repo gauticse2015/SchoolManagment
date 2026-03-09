@@ -74,27 +74,31 @@ class SchoolService:
         results = self.db.fetch_all(query, (subject_id,))
         return [TeacherSpecialization(id=row[0], teacher_id=row[1], subject_id=row[2], is_primary=bool(row[3])) for row in results]
 
-    def get_primary_teacher_for_subject(self, subject_id: int) -> Optional[Teacher]:
+    def get_primary_teachers_for_subject(self, subject_id: int) -> List[Teacher]:
         query = '''
             SELECT t.id, t.name FROM teachers t
             JOIN teacher_specialization ts ON t.id = ts.teacher_id
             WHERE ts.subject_id = ? AND ts.is_primary = 1
         '''
-        row = self.db.fetch_one(query, (subject_id,))
-        if row:
-            return Teacher(id=row[0], name=row[1])
-        return None
+        results = self.db.fetch_all(query, (subject_id,))
+        return [Teacher(id=row[0], name=row[1]) for row in results]
 
-    def get_backup_teacher_for_subject(self, subject_id: int) -> Optional[Teacher]:
+    def get_backup_teachers_for_subject(self, subject_id: int) -> List[Teacher]:
         query = '''
             SELECT t.id, t.name FROM teachers t
             JOIN teacher_specialization ts ON t.id = ts.teacher_id
             WHERE ts.subject_id = ? AND ts.is_primary = 0
         '''
-        row = self.db.fetch_one(query, (subject_id,))
-        if row:
-            return Teacher(id=row[0], name=row[1])
-        return None
+        results = self.db.fetch_all(query, (subject_id,))
+        return [Teacher(id=row[0], name=row[1]) for row in results]
+
+    def get_primary_teacher_for_subject(self, subject_id: int) -> Optional[Teacher]:
+        teachers = self.get_primary_teachers_for_subject(subject_id)
+        return teachers[0] if teachers else None
+
+    def get_backup_teacher_for_subject(self, subject_id: int) -> Optional[Teacher]:
+        teachers = self.get_backup_teachers_for_subject(subject_id)
+        return teachers[0] if teachers else None
 
     # Teacher Attendance operations
     def mark_teacher_attendance(self, teacher_id: int, date_str: str, status: str) -> None:
