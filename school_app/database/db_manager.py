@@ -102,6 +102,16 @@ class DatabaseManager:
             )
         ''')
 
+        # Users table (authentication)
+        cursor.execute('''
+            CREATE TABLE IF NOT EXISTS users (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                username TEXT NOT NULL UNIQUE,
+                password_hash TEXT NOT NULL,
+                role TEXT NOT NULL
+            )
+        ''')
+
         conn.commit()
         conn.close()
 
@@ -123,6 +133,7 @@ class DatabaseManager:
         cursor.execute("DELETE FROM classes")
         cursor.execute("DELETE FROM subjects")
         cursor.execute("DELETE FROM teachers")
+        cursor.execute("DELETE FROM users")
         conn.commit()
         conn.close()
 

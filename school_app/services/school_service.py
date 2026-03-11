@@ -1,4 +1,4 @@
-from typing import List, Optional
+from typing import List, Optional, Tuple
 from school_app.database.db_manager import DatabaseManager
 from school_app.models.models import Teacher, Student, ClassRoom, Subject, TimeTableEntry, TeacherSpecialization, TeacherAttendance
 
@@ -114,6 +114,15 @@ class SchoolService:
         query = "SELECT teacher_id, status FROM teacher_attendance WHERE date = ?"
         results = self.db.fetch_all(query, (date_str,))
         return {row[0]: row[1] for row in results}
+
+    # User authentication operations
+    def create_user(self, username: str, password_hash: str, role: str) -> int:
+        query = "INSERT INTO users (username, password_hash, role) VALUES (?, ?, ?)"
+        return self.db.get_last_row_id(query, (username, password_hash, role))
+
+    def get_user_by_username(self, username: str) -> Optional[Tuple]:
+        query = "SELECT id, username, password_hash, role FROM users WHERE username = ?"
+        return self.db.fetch_one(query, (username,))
 
     # Timetable operations
     def create_timetable_entry(self, class_id: int, day: str, period: int, subject_id: int, teacher_id: int) -> TimeTableEntry:

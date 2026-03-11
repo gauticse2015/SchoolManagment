@@ -2,8 +2,10 @@ import sys
 import random
 import time
 import select
+import hashlib
+import re
 from datetime import datetime
-from typing import Dict, List, Tuple
+from typing import Dict, List, Tuple, Optional
 from rich.console import Console
 from rich.table import Table
 from rich.panel import Panel
@@ -45,6 +47,8 @@ class SchoolTUI:
         self.days = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"]
         self.subjects = ["English", "Hindi", "Maths", "Science", "GK", "Sports"]
         self.marquee = MarqueeDisplay()
+        self.current_user: Optional[Tuple] = None
+        self.show_header_once = True
         
         # Subject specialization mapping - keep teacher count realistic
         self.subject_specializations = {
@@ -73,7 +77,7 @@ class SchoolTUI:
     def render_live_header(self):
         """Render a live header to update marquee and time in real-time."""
         with Live(refresh_per_second=4, console=console, transient=True) as live:
-            console.print("[dim]Press Enter to open menu...[/dim]")
+            console.print("[dim]Press Enter to continue...[/dim]")
             while True:
                 marquee_text = self.marquee.get_frame()
                 datetime_text = self.marquee.get_datetime_text()
@@ -111,19 +115,24 @@ class SchoolTUI:
             ]
             for name in class_teacher_names:
                 all_teacher_names.add(name)
-            
+
             # Create teachers and store mapping
             teacher_name_to_id = {}
             for name in sorted(all_teacher_names):
                 teacher = self.service.create_teacher(name)
                 teacher_name_to_id[name] = teacher.id
-            
+
+            # Create principal user
+            principal_username = "principal"
+            principal_password = self.hash_password("Gurukul@2024")
+            self.service.create_user(principal_username, principal_password, "Principal")
+
             # Create Subjects and set up specializations
             subject_name_to_id = {}
             for subject_name in self.subjects:
                 subject = self.service.create_subject(subject_name)
                 subject_name_to_id[subject_name] = subject.id
-                
+
                 # Set up primary specializations for this subject
                 if subject_name in self.subject_specializations:
                     for primary_name in self.subject_specializations[subject_name]:
@@ -147,15 +156,15 @@ class SchoolTUI:
                 class_name = f"Class {i}"
                 class_teacher_id = class_teacher_ids[i-1] if i-1 < len(class_teacher_ids) else class_teacher_ids[0]
                 class_obj = self.service.create_class(class_name, class_teacher_id)
-                
+
                 # Create 10 Students for each class
                 for j in range(1, 11):
                     student_name = f"Student {i}-{j}"
                     self.service.create_student(student_name, class_obj.id)
-                
+
             # Create Timetables with teacher constraints
             self.create_optimized_timetables(subject_name_to_id, class_teacher_ids)
-                        
+
         console.print("[bold green]Initialization complete![/bold green]")
 
     def display_menu(self):
@@ -169,8 +178,9 @@ class SchoolTUI:
         console.print("7. View Attendance")
         console.print("8. Mark Teacher Attendance")
         console.print("9. View Daily Timetable with Substitutes")
-        console.print("10. Exit")
-        return Prompt.ask("Select an option", choices=["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"])
+        console.print("10. Logout")
+        console.print("11. Exit")
+        return Prompt.ask("Select an option", choices=["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11"])
 
     def create_optimized_timetables(self, subject_name_to_id: Dict[str, int], class_teacher_ids: List[int]) -> None:
         """Create timetables ensuring max 5 classes per teacher per day, 1 free period, no conflicts."""
@@ -266,9 +276,69 @@ class SchoolTUI:
         # Fallback to primary even if absent (shouldn't happen with proper data)
         return primary.id if primary else 0
 
+    def authenticate_user(self) -> bool:
+        console.print(Panel("[bold cyan]Gurukul Vidya Mandir - Login[/bold cyan]", border_style="cyan"))
+        choice = Prompt.ask("Select", choices=["Login", "Register", "Exit"], default="Login")
+        if choice == "Exit":
+            return False
+
+        if choice == "Register":
+            return self.register_user()
+
+        username = Prompt.ask("Username")
+        password = Prompt.ask("Password", password=True)
+
+        user = self.service.get_user_by_username(username)
+        if not user:
+            console.print("[red]User not found.[/red]")
+            return False
+
+        _, _, password_hash, role = user
+        if self.hash_password(password) != password_hash:
+            console.print("[red]Invalid password.[/red]")
+            return False
+
+        self.current_user = user
+        console.print(f"[green]Welcome, {username}! Role: {role}[/green]")
+        return True
+
+    def register_user(self) -> bool:
+        console.print(Panel("[bold cyan]Register New User[/bold cyan]", border_style="cyan"))
+        username = Prompt.ask("Choose Username")
+        if self.service.get_user_by_username(username):
+            console.print("[red]Username already exists.[/red]")
+            return False
+
+        password = Prompt.ask("Choose Password", password=True)
+        if not self.is_strong_password(password):
+            console.print("[red]Password must be 8+ chars, include uppercase, lowercase, number, and special char.[/red]")
+            return False
+
+        role = Prompt.ask("Role", choices=["Teacher", "Principal"], default="Teacher")
+        self.service.create_user(username, self.hash_password(password), role)
+        console.print("[green]Registration successful. You can now login.[/green]")
+        return False
+
+    def hash_password(self, password: str) -> str:
+        return hashlib.sha256(password.encode()).hexdigest()
+
+    def is_strong_password(self, password: str) -> bool:
+        return (
+            len(password) >= 8 and
+            re.search(r"[A-Z]", password) and
+            re.search(r"[a-z]", password) and
+            re.search(r"[0-9]", password) and
+            re.search(r"[@$!%*?&]", password)
+        )
     def run(self):
-        while True:
+        if self.show_header_once:
             self.render_live_header()
+            self.show_header_once = False
+        
+        while not self.authenticate_user():
+            console.print("[yellow]Please try again or select Exit to quit.[/yellow]")
+
+        while True:
             choice = self.display_menu()
             
             if choice == "1":
@@ -476,6 +546,12 @@ class SchoolTUI:
                 console.print(table)
 
             elif choice == "10":
+                console.print("[yellow]Logging out...[/yellow]")
+                self.current_user = None
+                if not self.authenticate_user():
+                    console.print("[red]Authentication failed. Exiting...[/red]")
+                    return
+            elif choice == "11":
                 console.print("[bold green]Goodbye![/bold green]")
                 sys.exit()
             else:
